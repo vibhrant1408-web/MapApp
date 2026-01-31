@@ -1,97 +1,147 @@
-This is a new [**React Native**](https://reactnative.dev) project, bootstrapped using [`@react-native-community/cli`](https://github.com/react-native-community/cli).
+# Nearby Places Map App
 
-# Getting Started
+A React Native map application that displays nearby places with proper MVVM architecture on Android.
 
-> **Note**: Make sure you have completed the [Set Up Your Environment](https://reactnative.dev/docs/set-up-your-environment) guide before proceeding.
+## Architecture
 
-## Step 1: Start Metro
+### MVVM Separation
 
-First, you will need to run **Metro**, the JavaScript build tool for React Native.
+The project strictly follows MVVM (Model-View-ViewModel) pattern:
 
-To start the Metro dev server, run the following command from the root of your React Native project:
+#### **Model Layer** (`android/app/src/main/java/com/mapapp/data/model/`)
+- `Location`: Represents user's current location
+- `Place`: Represents a nearby place with name, coordinates, and distance
+- `PlacesResult`: Data container for UI state
 
-```sh
-# Using npm
-npm start
+#### **Repository Layer** (`android/app/src/main/java/com/mapapp/data/repository/`)
+- `PlacesRepository`: Handles all data operations
+  - Fetches current location using Android Location APIs
+  - Retrieves nearby places (mock data for MVP)
+  - Manages permissions checks
+  - Performs distance calculations
 
-# OR using Yarn
-yarn start
+#### **ViewModel Layer** (`android/app/src/main/java/com/mapapp/ui/viewmodel/`)
+- `PlacesViewModel`: Business logic and state management
+  - Coordinates data fetching through Repository
+  - Exposes state via Kotlin Flow
+  - Handles async operations with Coroutines
+  - Manages error states
+
+#### **Native Module Layer** (`android/app/src/main/java/com/mapapp/native/`)
+- `PlacesNativeModule`: Bridges Android Native code to React Native
+- `PlacesPackage`: Registers the native module with React Native
+- Methods:
+  - `requestLocationPermission()`: Requests runtime location permission
+  - `hasLocationPermission()`: Checks current permission status
+  - `fetchNearbyPlaces()`: Async data fetch exposed to JavaScript
+
+#### **React Native Layer** (`src/screens/MapScreen.js`)
+- `MapScreen`: Handles UI only
+- Displays map with user location and nearby place markers
+- Shows marker details on tap
+- Manages UI state and user interactions
+- **No business logic or data manipulation**
+
+## Key Features
+
+- ✅ Google Maps integration with markers
+- ✅ Real-time location display (blue marker for user)
+- ✅ Nearby places with distance calculation
+- ✅ Tap markers to view place details
+- ✅ Runtime permission handling
+- ✅ Error state handling
+- ✅ Async-only operations with Coroutines
+- ✅ Clean separation of concerns
+
+## Project Structure
+
+```
+MapApp/
+├── android/app/src/main/java/com/mapapp/
+│   ├── data/
+│   │   ├── model/
+│   │   │   └── Models.kt              # Data classes
+│   │   └── repository/
+│   │       └── PlacesRepository.kt    # Data operations
+│   ├── ui/
+│   │   └── viewmodel/
+│   │       └── PlacesViewModel.kt     # Business logic
+│   ├── native/
+│   │   ├── PlacesNativeModule.kt      # RN bridge
+│   │   └── PlacesPackage.kt           # Module registration
+│   ├── MainActivity.kt
+│   └── MainApplication.kt             # Registers PlacesPackage
+├── src/
+│   └── screens/
+│       └── MapScreen.js               # UI only
+├── App.js                             # App entry point
+└── android/app/src/main/
+    └── AndroidManifest.xml            # Permissions
 ```
 
-## Step 2: Build and run your app
+## Android Permissions
 
-With Metro running, open a new terminal window/pane from the root of your React Native project, and use one of the following commands to build and run your Android or iOS app:
+Required permissions (declared in AndroidManifest.xml):
+- `ACCESS_FINE_LOCATION`: High accuracy location
+- `ACCESS_COARSE_LOCATION`: Network-based location
+- `INTERNET`: API calls
 
-### Android
+Runtime permissions requested on app startup.
 
-```sh
-# Using npm
+## Running the App
+
+### Prerequisites
+- Node.js >= 20
+- Android SDK & NDK configured
+- Java 17+
+- React Native CLI
+
+### Install Dependencies
+```bash
+npm install
+```
+
+### Run on Android
+```bash
 npm run android
-
-# OR using Yarn
-yarn android
 ```
 
-### iOS
-
-For iOS, remember to install CocoaPods dependencies (this only needs to be run on first clone or after updating native deps).
-
-The first time you create a new project, run the Ruby bundler to install CocoaPods itself:
-
-```sh
-bundle install
+### Start Development Server
+```bash
+npm start
 ```
 
-Then, and every time you update your native dependencies, run:
+## Async Operations
 
-```sh
-bundle exec pod install
-```
+All long-running operations use Kotlin Coroutines:
+- Location fetching happens on `Dispatchers.Default`
+- State updates on `Dispatchers.Main`
+- React Native calls are non-blocking
 
-For more information, please visit [CocoaPods Getting Started guide](https://guides.cocoapods.org/using/getting-started.html).
+## Error Handling
 
-```sh
-# Using npm
-npm run ios
+App handles:
+- Missing location permissions
+- Location service disabled
+- API/data fetch failures
+- Network errors
 
-# OR using Yarn
-yarn ios
-```
+Users can retry failed operations.
 
-If everything is set up correctly, you should see your new app running in the Android Emulator, iOS Simulator, or your connected device.
+## Mock Data
 
-This is one way to run your app — you can also build it directly from Android Studio or Xcode.
+For MVP, nearby places use mock data generated around the user's location:
+- Central Park
+- Local Cafe
+- Library
+- Market Square
+- Sports Complex
 
-## Step 3: Modify your app
+## Future Enhancements
 
-Now that you have successfully run the app, let's make changes!
-
-Open `App.tsx` in your text editor of choice and make some changes. When you save, your app will automatically update and reflect these changes — this is powered by [Fast Refresh](https://reactnative.dev/docs/fast-refresh).
-
-When you want to forcefully reload, for example to reset the state of your app, you can perform a full reload:
-
-- **Android**: Press the <kbd>R</kbd> key twice or select **"Reload"** from the **Dev Menu**, accessed via <kbd>Ctrl</kbd> + <kbd>M</kbd> (Windows/Linux) or <kbd>Cmd ⌘</kbd> + <kbd>M</kbd> (macOS).
-- **iOS**: Press <kbd>R</kbd> in iOS Simulator.
-
-## Congratulations! :tada:
-
-You've successfully run and modified your React Native App. :partying_face:
-
-### Now what?
-
-- If you want to add this new React Native code to an existing application, check out the [Integration guide](https://reactnative.dev/docs/integration-with-existing-apps).
-- If you're curious to learn more about React Native, check out the [docs](https://reactnative.dev/docs/getting-started).
-
-# Troubleshooting
-
-If you're having issues getting the above steps to work, see the [Troubleshooting](https://reactnative.dev/docs/troubleshooting) page.
-
-# Learn More
-
-To learn more about React Native, take a look at the following resources:
-
-- [React Native Website](https://reactnative.dev) - learn more about React Native.
-- [Getting Started](https://reactnative.dev/docs/environment-setup) - an **overview** of React Native and how setup your environment.
-- [Learn the Basics](https://reactnative.dev/docs/getting-started) - a **guided tour** of the React Native **basics**.
-- [Blog](https://reactnative.dev/blog) - read the latest official React Native **Blog** posts.
-- [`@facebook/react-native`](https://github.com/facebook/react-native) - the Open Source; GitHub **repository** for React Native.
+- Real API integration (Google Places, OpenStreetMap)
+- Multiple marker clustering
+- Route navigation
+- Place categories/filtering
+- Search functionality
+- User favorites/bookmarks
