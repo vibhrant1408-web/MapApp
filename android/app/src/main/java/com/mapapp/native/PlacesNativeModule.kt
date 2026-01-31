@@ -1,10 +1,10 @@
 package com.mapapp.native
 
 import android.Manifest
+import android.app.Activity
 import android.content.pm.PackageManager
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
-import androidx.lifecycle.ViewModelProvider
 import com.facebook.react.bridge.Promise
 import com.facebook.react.bridge.ReactApplicationContext
 import com.facebook.react.bridge.ReactContextBaseJavaModule
@@ -13,7 +13,7 @@ import com.facebook.react.bridge.WritableArray
 import com.facebook.react.bridge.WritableMap
 import com.facebook.react.bridge.WritableNativeArray
 import com.facebook.react.bridge.WritableNativeMap
-import com.mapapp.data.model.PlacesResult
+import com.mapapp.data.model.Place
 import com.mapapp.data.repository.PlacesRepository
 import com.mapapp.ui.viewmodel.PlacesViewModel
 import kotlinx.coroutines.CoroutineScope
@@ -36,25 +36,18 @@ class PlacesNativeModule(reactContext: ReactApplicationContext) : ReactContextBa
 
     @ReactMethod
     fun requestLocationPermission(promise: Promise) {
-        val activity = currentActivity ?: run {
-            promise.reject("NO_ACTIVITY", "Activity not available")
-            return
-        }
-
-        val hasPermission = ContextCompat.checkSelfPermission(
-            reactApplicationContext,
-            Manifest.permission.ACCESS_FINE_LOCATION
-        ) == PackageManager.PERMISSION_GRANTED
-
-        if (hasPermission) {
+        try {
+            val activity = this.reactApplicationContext.currentActivity as? Activity
+            if (activity != null) {
+                ActivityCompat.requestPermissions(
+                    activity,
+                    arrayOf(Manifest.permission.ACCESS_FINE_LOCATION),
+                    REQUEST_CODE_LOCATION
+                )
+            }
             promise.resolve(true)
-        } else {
-            ActivityCompat.requestPermissions(
-                activity,
-                arrayOf(Manifest.permission.ACCESS_FINE_LOCATION),
-                REQUEST_CODE_LOCATION
-            )
-            promise.resolve(false)
+        } catch (e: Exception) {
+            promise.reject("ERROR", e.message ?: "Unknown error")
         }
     }
 
@@ -70,26 +63,30 @@ class PlacesNativeModule(reactContext: ReactApplicationContext) : ReactContextBa
     @ReactMethod
     fun fetchNearbyPlaces(promise: Promise) {
         scope.launch {
-            viewModel.placesState.collect { result ->
-                val map = WritableNativeMap().apply {
-                    putArray("places", placesListToArray(result.places))
-                    if (result.currentLocation != null) {
-                        putMap("currentLocation", mapOf(
-                            "latitude" to result.currentLocation.latitude,
-                            "longitude" to result.currentLocation.longitude
-                        ).toWritableMap())
+            try {
+                viewModel.placesState.collect { result ->
+                    val map = WritableNativeMap().apply {
+                        putArray("places", placesListToArray(result.places))
+                        if (result.currentLocation != null) {
+                            putMap("currentLocation", mapOf(
+                                "latitude" to result.currentLocation.latitude,
+                                "longitude" to result.currentLocation.longitude
+                            ).toWritableMap())
+                        }
+                        if (result.error != null) {
+                            putString("error", result.error)
+                        }
                     }
-                    if (result.error != null) {
-                        putString("error", result.error)
-                    }
+                    promise.resolve(map)
                 }
-                promise.resolve(map)
+            } catch (e: Exception) {
+                promise.reject("ERROR", e.message ?: "Unknown error")
             }
         }
         viewModel.loadPlaces()
     }
 
-    private fun placesListToArray(places: List<com.mapapp.data.model.Place>): WritableArray {
+    private fun placesListToArray(places: List<Place>): WritableArray {
         val array = WritableNativeArray()
         places.forEach { place ->
             array.pushMap(mapOf(
