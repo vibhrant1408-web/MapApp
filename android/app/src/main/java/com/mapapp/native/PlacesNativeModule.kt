@@ -13,36 +13,74 @@ import com.facebook.react.bridge.WritableArray
 import com.facebook.react.bridge.WritableMap
 import com.facebook.react.bridge.WritableNativeArray
 import com.facebook.react.bridge.WritableNativeMap
-import com.mapapp.data.model.Place
 import com.mapapp.data.repository.PlacesRepository
-import com.mapapp.ui.viewmodel.PlacesViewModel
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
+/**
+ * Native Module - Bridge between React Native and Android Native Code
+ * Only exposes data fetching methods, no business logic
+ */
 class PlacesNativeModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaModule(reactContext) {
 
-    private val viewModel: PlacesViewModel
+    private val repository = PlacesRepository(reactContext)
     private val scope = CoroutineScope(Dispatchers.Main + Job())
-    private val REQUEST_CODE_LOCATION = 100
-
-    init {
-        val repository = PlacesRepository(reactContext)
-        viewModel = PlacesViewModel(repository)
-    }
 
     override fun getName(): String = "PlacesModule"
+
+    /**
+     * Main method - Fetch nearby places
+     * Calls repository to get location + places
+     * Returns data to React Native
+     */
+    @ReactMethod
+    fun fetchNearbyPlaces(promise: Promise) {
+        scope.launch {
+            try {
+                // Get current location
+                val locationResult = repository.getCurrentLocation()
+                val currentLocation = locationResult.getOrNull()
+
+                if (currentLocation == null) {
+                    promise.reject("LOCATION_ERROR", "Unable to get location")
+                    return@launch
+                }
+
+                // Get nearby places
+                val placesResult = repository.getNearbyPlaces(currentLocation)
+
+                if (placesResult.isFailure) {
+                    promise.reject("PLACES_ERROR", placesResult.exceptionOrNull()?.message ?: "Failed to load places")
+                    return@launch
+                }
+
+                // Build response map
+                val places = placesResult.getOrNull() ?: emptyList()
+                val response = WritableNativeMap().apply {
+                    putArray("places", places.toWritableArray())
+                    putMap("currentLocation", mapOf(
+                        "latitude" to currentLocation.latitude,
+                        "longitude" to currentLocation.longitude
+                    ).toWritableMap())
+                }
+                promise.resolve(response)
+            } catch (e: Exception) {
+                promise.reject("ERROR", e.message ?: "Unknown error")
+            }
+        }
+    }
 
     @ReactMethod
     fun requestLocationPermission(promise: Promise) {
         try {
-            val activity = this.reactApplicationContext.currentActivity as? Activity
+            val activity = reactApplicationContext.currentActivity as? Activity
             if (activity != null) {
                 ActivityCompat.requestPermissions(
                     activity,
                     arrayOf(Manifest.permission.ACCESS_FINE_LOCATION),
-                    REQUEST_CODE_LOCATION
+                    100
                 )
             }
             promise.resolve(true)
@@ -60,35 +98,9 @@ class PlacesNativeModule(reactContext: ReactApplicationContext) : ReactContextBa
         promise.resolve(hasPermission)
     }
 
-    @ReactMethod
-    fun fetchNearbyPlaces(promise: Promise) {
-        scope.launch {
-            try {
-                viewModel.placesState.collect { result ->
-                    val map = WritableNativeMap().apply {
-                        putArray("places", placesListToArray(result.places))
-                        if (result.currentLocation != null) {
-                            putMap("currentLocation", mapOf(
-                                "latitude" to result.currentLocation.latitude,
-                                "longitude" to result.currentLocation.longitude
-                            ).toWritableMap())
-                        }
-                        if (result.error != null) {
-                            putString("error", result.error)
-                        }
-                    }
-                    promise.resolve(map)
-                }
-            } catch (e: Exception) {
-                promise.reject("ERROR", e.message ?: "Unknown error")
-            }
-        }
-        viewModel.loadPlaces()
-    }
-
-    private fun placesListToArray(places: List<Place>): WritableArray {
+    private fun List<com.mapapp.data.model.Place>.toWritableArray(): WritableArray {
         val array = WritableNativeArray()
-        places.forEach { place ->
+        forEach { place ->
             array.pushMap(mapOf(
                 "id" to place.id,
                 "name" to place.name,

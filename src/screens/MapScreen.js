@@ -1,229 +1,154 @@
-import React, {useEffect, useRef, useState} from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   StyleSheet,
   View,
   Text,
   TouchableOpacity,
   ActivityIndicator,
-  Alert,
-  PermissionsAndroid,
-  Platform,
   NativeModules,
 } from 'react-native';
-import MapView, {Marker, PROVIDER_GOOGLE} from 'react-native-maps';
-import {
-  SafeAreaProvider,
-  useSafeAreaInsets,
-} from 'react-native-safe-area-context';
+import MapView, { Marker } from 'react-native-maps';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-const {PlacesModule} = NativeModules;
+const { PlacesModule } = NativeModules;
 
+/**
+ * MapScreen - React Native UI Component
+ * Displays map with nearby places markers
+ * All business logic is in Android ViewModel
+ */
 function MapScreen() {
   const mapRef = useRef(null);
-  const [state, setState] = useState({
-    places: [],
-    currentLocation: null,
-    loading: false,
-    error: null,
-    selectedPlace: null,
-  });
-
-  const safeAreaInsets = useSafeAreaInsets();
+  const { top, bottom } = useSafeAreaInsets();
+  
+  const [places, setPlaces] = useState([]);
+  const [currentLocation, setCurrentLocation] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(null);
+  const [selectedPlace, setSelectedPlace] = useState(null);
 
   useEffect(() => {
-    requestLocationPermissionAndLoadPlaces();
+    fetchPlaces();
   }, []);
 
-  const requestLocationPermissionAndLoadPlaces = async () => {
-    try {
-      if (Platform.OS === 'android') {
-        const granted = await PermissionsAndroid.request(
-          PermissionsAndroid.PERMISSIONS.ACCESS_FINE_LOCATION,
-        );
-        if (granted !== PermissionsAndroid.RESULTS.GRANTED) {
-          setState(prev => ({
-            ...prev,
-            error: 'Location permission denied',
-          }));
-          return;
-        }
-      }
-
-      const hasPermission = await PlacesModule.hasLocationPermission();
-      if (!hasPermission) {
-        await PlacesModule.requestLocationPermission();
-      }
-
-      loadPlaces();
-    } catch (err) {
-      setState(prev => ({
-        ...prev,
-        error: 'Failed to request permission',
-      }));
-    }
-  };
-
-  const loadPlaces = async () => {
-    setState(prev => ({...prev, loading: true, error: null}));
-
+  const fetchPlaces = async () => {
+    setLoading(true);
+    setError(null);
     try {
       const result = await PlacesModule.fetchNearbyPlaces();
+      setPlaces(result.places || []);
+      setCurrentLocation(result.currentLocation);
 
-      if (result.error) {
-        setState(prev => ({
-          ...prev,
-          loading: false,
-          error: result.error,
-        }));
-        return;
-      }
-
-      const places = Array.isArray(result.places) ? result.places : [];
-      const currentLocation = result.currentLocation || null;
-
-      setState(prev => ({
-        ...prev,
-        places,
-        currentLocation,
-        loading: false,
-      }));
-
-      if (currentLocation && mapRef.current) {
+      if (result.currentLocation && mapRef.current) {
         mapRef.current.animateToRegion({
-          latitude: currentLocation.latitude,
-          longitude: currentLocation.longitude,
+          latitude: result.currentLocation.latitude,
+          longitude: result.currentLocation.longitude,
           latitudeDelta: 0.05,
           longitudeDelta: 0.05,
         });
       }
     } catch (err) {
-      setState(prev => ({
-        ...prev,
-        loading: false,
-        error: 'Failed to load places',
-      }));
+      setError(err.message || 'Failed to load places');
     }
-  };
-
-  const handleMarkerPress = place => {
-    setState(prev => ({...prev, selectedPlace: place}));
+    setLoading(false);
   };
 
   const formatDistance = meters => {
-    if (meters < 1000) {
-      return `${Math.round(meters)}m`;
-    }
-    return `${(meters / 1000).toFixed(1)}km`;
+    return meters < 1000 ? `${Math.round(meters)}m` : `${(meters / 1000).toFixed(1)}km`;
   };
 
-  return (
-    <SafeAreaProvider>
-      <View style={styles.container}>
-        {state.error && (
-          <View style={styles.errorContainer}>
-            <Text style={styles.errorText}>{state.error}</Text>
-            <TouchableOpacity
-              style={styles.retryButton}
-              onPress={loadPlaces}>
-              <Text style={styles.retryText}>Retry</Text>
-            </TouchableOpacity>
-          </View>
-        )}
+  // Loading state
+  if (loading) {
+    return (
+      <View style={styles.centerContainer}>
+        <ActivityIndicator size="large" color="#007AFF" />
+        <Text style={styles.loadingText}>Loading places...</Text>
+      </View>
+    );
+  }
 
-        {state.currentLocation ? (
-          <MapView
-            ref={mapRef}
-            provider={PROVIDER_GOOGLE}
-            style={styles.map}
-            initialRegion={{
-              latitude: state.currentLocation.latitude,
-              longitude: state.currentLocation.longitude,
-              latitudeDelta: 0.05,
-              longitudeDelta: 0.05,
-            }}>
-            <Marker
-              coordinate={{
-                latitude: state.currentLocation.latitude,
-                longitude: state.currentLocation.longitude,
-              }}
-              title="Your Location"
-              pinColor="blue"
-            />
-
-            {state.places.map(place => (
-              <Marker
-                key={place.id}
-                coordinate={{
-                  latitude: place.latitude,
-                  longitude: place.longitude,
-                }}
-                title={place.name}
-                onPress={() => handleMarkerPress(place)}>
-                <View style={styles.customMarker}>
-                  <Text style={styles.markerText}>📍</Text>
-                </View>
-              </Marker>
-            ))}
-          </MapView>
-        ) : (
-          <View style={styles.centerContainer}>
-            {state.loading ? (
-              <>
-                <ActivityIndicator size="large" color="#007AFF" />
-                <Text style={styles.loadingText}>Loading places...</Text>
-              </>
-            ) : (
-              <>
-                <Text style={styles.noLocationText}>
-                  Unable to load map
-                </Text>
-                <TouchableOpacity
-                  style={styles.retryButton}
-                  onPress={requestLocationPermissionAndLoadPlaces}>
-                  <Text style={styles.retryText}>Try Again</Text>
-                </TouchableOpacity>
-              </>
-            )}
-          </View>
-        )}
-
-        {state.selectedPlace && (
-          <View
-            style={[
-              styles.placeCard,
-              {bottom: safeAreaInsets.bottom + 16},
-            ]}>
-            <View style={styles.cardHeader}>
-              <Text style={styles.placeName}>{state.selectedPlace.name}</Text>
-              <TouchableOpacity
-                onPress={() =>
-                  setState(prev => ({...prev, selectedPlace: null}))
-                }>
-                <Text style={styles.closeButton}>✕</Text>
-              </TouchableOpacity>
-            </View>
-            <Text style={styles.placeDistance}>
-              Distance: {formatDistance(state.selectedPlace.distance)}
-            </Text>
-            <Text style={styles.placeCoords}>
-              {state.selectedPlace.latitude.toFixed(6)},{' '}
-              {state.selectedPlace.longitude.toFixed(6)}
-            </Text>
-          </View>
-        )}
-
-        <TouchableOpacity
-          style={[
-            styles.refreshButton,
-            {top: safeAreaInsets.top + 16},
-          ]}
-          onPress={loadPlaces}>
-          <Text style={styles.refreshButtonText}>
-            {state.loading ? '⟳' : '↻'}
-          </Text>
+  // Error state
+  if (error) {
+    return (
+      <View style={styles.centerContainer}>
+        <Text style={styles.errorText}>{error}</Text>
+        <TouchableOpacity style={styles.retryButton} onPress={fetchPlaces}>
+          <Text style={styles.retryText}>Retry</Text>
         </TouchableOpacity>
       </View>
-    </SafeAreaProvider>
+    );
+  }
+
+  // Map view with current location and place markers
+  if (!currentLocation) {
+    return (
+      <View style={styles.centerContainer}>
+        <Text style={styles.errorText}>No location available</Text>
+        <TouchableOpacity style={styles.retryButton} onPress={fetchPlaces}>
+          <Text style={styles.retryText}>Try Again</Text>
+        </TouchableOpacity>
+      </View>
+    );
+  }
+
+  return (
+    <View style={styles.container}>
+      <MapView
+        ref={mapRef}
+        style={styles.map}
+        initialRegion={{
+          latitude: currentLocation.latitude,
+          longitude: currentLocation.longitude,
+          latitudeDelta: 0.05,
+          longitudeDelta: 0.05,
+        }}>
+        {/* User location marker */}
+        <Marker
+          coordinate={{
+            latitude: currentLocation.latitude,
+            longitude: currentLocation.longitude,
+          }}
+          title="Your Location"
+          pinColor="blue"
+        />
+
+        {/* Nearby places markers */}
+        {places.map(place => (
+          <Marker
+            key={place.id}
+            coordinate={{
+              latitude: place.latitude,
+              longitude: place.longitude,
+            }}
+            title={place.name}
+            description={formatDistance(place.distance)}
+            onPress={() => setSelectedPlace(place)}
+          />
+        ))}
+      </MapView>
+
+      {/* Selected place card */}
+      {selectedPlace && (
+        <View style={[styles.placeCard, { bottom: bottom + 16 }]}>
+          <Text style={styles.placeName}>{selectedPlace.name}</Text>
+          <Text style={styles.placeDistance}>
+            Distance: {formatDistance(selectedPlace.distance)}
+          </Text>
+          <TouchableOpacity
+            style={styles.closeButton}
+            onPress={() => setSelectedPlace(null)}>
+            <Text style={styles.closeButtonText}>Close</Text>
+          </TouchableOpacity>
+        </View>
+      )}
+
+      {/* Refresh button */}
+      <TouchableOpacity
+        style={[styles.refreshButton, { top: top + 16 }]}
+        onPress={fetchPlaces}>
+        <Text style={styles.refreshButtonText}>↻</Text>
+      </TouchableOpacity>
+    </View>
   );
 }
 
@@ -238,30 +163,15 @@ const styles = StyleSheet.create({
     flex: 1,
     justifyContent: 'center',
     alignItems: 'center',
+    backgroundColor: '#f5f5f5',
     gap: 16,
-  },
-  errorContainer: {
-    position: 'absolute',
-    top: 0,
-    left: 0,
-    right: 0,
-    backgroundColor: '#FF3B30',
-    padding: 16,
-    zIndex: 10,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-  },
-  errorText: {
-    color: '#fff',
-    fontSize: 14,
-    flex: 1,
   },
   loadingText: {
     fontSize: 16,
     color: '#007AFF',
+    marginTop: 10,
   },
-  noLocationText: {
+  errorText: {
     fontSize: 16,
     color: '#666',
     marginBottom: 16,
@@ -271,51 +181,31 @@ const styles = StyleSheet.create({
     left: 16,
     right: 16,
     backgroundColor: '#fff',
-    borderRadius: 12,
-    padding: 16,
-    shadowColor: '#000',
-    shadowOffset: {width: 0, height: 2},
-    shadowOpacity: 0.25,
-    shadowRadius: 3,
+    borderRadius: 8,
+    padding: 12,
     elevation: 5,
   },
-  cardHeader: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginBottom: 8,
-  },
   placeName: {
-    fontSize: 18,
+    fontSize: 16,
     fontWeight: '600',
     color: '#000',
-    flex: 1,
-  },
-  closeButton: {
-    fontSize: 20,
-    color: '#999',
+    marginBottom: 6,
   },
   placeDistance: {
     fontSize: 14,
     color: '#666',
-    marginBottom: 4,
+    marginBottom: 10,
   },
-  placeCoords: {
-    fontSize: 12,
-    color: '#999',
-  },
-  customMarker: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
-    backgroundColor: '#FF9500',
-    justifyContent: 'center',
+  closeButton: {
+    backgroundColor: '#007AFF',
+    padding: 8,
+    borderRadius: 4,
     alignItems: 'center',
-    borderWidth: 2,
-    borderColor: '#fff',
   },
-  markerText: {
-    fontSize: 20,
+  closeButtonText: {
+    color: '#fff',
+    fontSize: 12,
+    fontWeight: '600',
   },
   refreshButton: {
     position: 'absolute',
@@ -326,10 +216,6 @@ const styles = StyleSheet.create({
     borderRadius: 25,
     justifyContent: 'center',
     alignItems: 'center',
-    shadowColor: '#000',
-    shadowOffset: {width: 0, height: 2},
-    shadowOpacity: 0.25,
-    shadowRadius: 3,
     elevation: 5,
   },
   refreshButtonText: {
@@ -351,3 +237,4 @@ const styles = StyleSheet.create({
 });
 
 export default MapScreen;
+
